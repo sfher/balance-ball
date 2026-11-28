@@ -1,0 +1,251 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace BalanceBall
+{
+    public sealed class WhiteboxGame : MonoBehaviour
+    {
+        [SerializeField] private WhiteboxLevel level;
+
+        private readonly LevelProgress progress = new();
+        private PolyhedronMover mover;
+        private Camera followCamera;
+        private bool inConverter;
+        private bool inCheckpoint;
+        private bool inGoal;
+        private bool enteredPassage;
+        private bool menu;
+        private Vector3 previousFoot;
+        private int roll;
+        private int turn;
+        private GUIStyle title;
+        private GUIStyle text;
+        private GUIStyle button;
+        private Font uiFont;
+
+        private void Awake()
+        {
+
+            mover = level.CreatePlayer();
+            followCamera = Camera.main;
+            followCamera.clearFlags = CameraClearFlags.SolidColor;
+            followCamera.backgroundColor = new Color32(29, 41, 57, 255);
+            followCamera.fieldOfView = 47f;
+            followCamera.transform.rotation = Quaternion.LookRotation(new Vector3(-5.5f, -10, 10));
+            followCamera.farClipPlane = 120;
+            Physics.SyncTransforms();
+            Restart();
+        }
+
+        private void Restart()
+        {
+            progress.Restart(level.start.position, level.start.eulerAngles.y);
+            SetMenu(false);
+            roll = turn = 0;
+            Respawn();
+            level.Refresh(false, false);
+        }
+
+        private void Respawn()
+        {
+            progress.Respawn();
+            mover.Place(progress.Checkpoint, progress.CheckpointHeading, progress.CurrentForm);
+            previousFoot = mover.Foot;
+            inConverter = level.converter.Contains(mover.Foot);
+            inCheckpoint = level.checkpoint.Contains(mover.Foot);
+            inGoal = false;
+            enteredPassage = false;
+            Follow(1);
+        }
+
+        private void Update()
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null)
+                return;
+            if (keyboard.rKey.wasPressedThisFrame)
+                Restart();
+            if (keyboard.escapeKey.wasPressedThisFrame)
+                SetMenu(!menu);
+            if (menu || progress.Complete)
+                return;
+
+            roll = Axis(keyboard.wKey.isPressed, keyboard.sKey.isPressed);
+            turn = Axis(keyboard.dKey.isPressed, keyboard.aKey.isPressed);
+            if (keyboard.aKey.isPressed || keyboard.dKey.isPressed)
+                roll = 0;
+            if (keyboard.eKey.wasPressedThisFrame)
+                SwitchForm();
+        }
+
+        private void FixedUpdate()
+        {
+            if (!menu && !progress.Complete)
+                Advance(roll, turn, Time.fixedDeltaTime);
+        }
+
+        private void SetMenu(bool open)
+        {
+            menu = open;
+            Time.timeScale = open ? 0f : 1f;
+        }
+
+        private void OnDestroy()
+        {
+            if (menu)
+                Time.timeScale = 1f;
+        }
+
+        private void SwitchForm()
+        {
+            if (!inConverter)
+                return;
+            progress.ToggleForm();
+            mover.ChangeForm(progress.CurrentForm);
+        }
+
+        private void Advance(int roll, int turn, float delta)
+        {
+            Vector3 previous = previousFoot;
+            previousFoot = mover.Foot;
+            mover.Step(roll, turn, delta);
+            if (mover.Foot.y < -5f)
+            {
+                Respawn();
+                return;
+            }
+            if (mover.Foot.y < -0.1f)
+            {
+                enteredPassage = false;
+                return;
+            }
+
+            inConverter = level.converter.Contains(mover.Foot);
+            if (inConverter)
+                progress.UnlockTetrahedron();
+
+            bool atCheckpoint = level.checkpoint.Contains(mover.Foot);
+            if (atCheckpoint && !inCheckpoint)
+            {
+                progress.SaveCheckpoint(level.checkpoint.respawnPoint.position, mover.Heading);
+                level.Refresh(progress.DoorOpen, true);
+            }
+            inCheckpoint = atCheckpoint;
+
+            if (!progress.DoorOpen && level.plate.Contains(mover.Foot))
+            {
+                progress.PressPlate();
+                if (progress.DoorOpen)
+                    level.Refresh(true, progress.Checkpoint == level.checkpoint.respawnPoint.position);
+            }
+
+            TrackPassage(previous);
+
+            bool atGoal = level.goal.Contains(mover.Foot);
+            if (atGoal && !inGoal)
+                progress.EnterGoal();
+            inGoal = atGoal;
+        }
+
+        private void TrackPassage(Vector3 previous)
+        {
+            Vector3 point = mover.Foot;
+            if (progress.CurrentForm != Form.Tetrahedron || !level.passageInterior.Contains(point))
+            {
+                enteredPassage = false;
+                return;
+            }
+            if (level.passageEntry.Contains(point) && !level.passageEntry.Contains(previous))
+            {
+                enteredPassage = Vector3.Dot(point - previous, level.passageEntry.transform.forward) > 0f;
+            }
+            if (enteredPassage && level.passageExit.Contains(point))
+            {
+                progress.CrossPassage();
+                enteredPassage = false;
+            }
+        }
+
+        private static int Axis(bool positive, bool negative) => (positive ? 1 : 0) - (negative ? 1 : 0);
+
+        private void LateUpdate()
+        {
+            mover.UpdatePointer();
+            Follow(1f - Mathf.Exp(-8 * Time.unscaledDeltaTime));
+        }
+
+        private void Follow(float blend)
+        {
+            // Keep the world orientation fixed and look slightly ahead along the main route.
+            Vector3 foot = mover.Foot;
+            Vector3 target = new Vector3(foot.x + 5.5f, Mathf.Max(foot.y, 0) + 9.8f, foot.z - 8.2f);
+            followCamera.transform.position = Vector3.Lerp(followCamera.transform.position, target, blend);
+        }
+
+        private string Hint()
+        {
+            if (inConverter)
+                return "E  切换形态 · 旁边的平台可以记录检查点";
+            if (inCheckpoint)
+                return "检查点已记录 · " + FormName();
+            if (inGoal)
+                return "终点需要开启机关门，并以正四面体通过窄口";
+            if (!progress.DoorOpen)
+                return "沿桥进入庭院，用正六面体压下左侧琥珀色机关";
+            if (!progress.TetrahedronUnlocked)
+                return "机关门已开启 · 前往青色转换装置";
+            if (!progress.ClearedPassage)
+                return "以正四面体对准窄口，再沿直线翻滚通过";
+            return "窄口已通过 · 前往绿色终点";
+        }
+
+        private string FormName() => progress.CurrentForm == Form.Cube ? "正六面体" : "正四面体";
+
+        private void OnGUI()
+        {
+            if (mover == null)
+                return;
+            if (title == null)
+            {
+                uiFont = Font.CreateDynamicFontFromOSFont(new[] { "Microsoft YaHei", "SimHei", "Arial" }, 22);
+                title = new GUIStyle(GUI.skin.label) { font = uiFont, fontSize = 23, fontStyle = FontStyle.Bold };
+                text = new GUIStyle(GUI.skin.label) { font = uiFont, fontSize = 17 };
+                button = new GUIStyle(GUI.skin.button) { font = uiFont, fontSize = 17 };
+            }
+
+            Matrix4x4 previous = GUI.matrix;
+            float scale = Mathf.Min(Screen.width / 800f, Screen.height / 530f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            float width = Screen.width / scale;
+            float height = Screen.height / scale;
+            Color previousColor = GUI.color;
+            GUI.color = new Color(0.09f, 0.14f, 0.20f, 0.94f);
+            GUI.DrawTexture(new Rect(16, 16, 474, 105), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(30, 23, 450, 32), (level.gameplayTest ? "玩法测试场   /   " : "L-001   首关白盒   /   ") + FormName(), title);
+            GUI.Label(new Rect(30, 57, 450, 27), Hint(), text);
+            GUI.Label(new Rect(30, 86, 450, 26), "W/S  翻滚      A/D  转向      Esc  菜单", text);
+            if (menu || progress.Complete)
+            {
+                Rect panel = new Rect((width - 328) / 2, (height - 184) / 2, 328, 184);
+                GUI.color = new Color(0.09f, 0.14f, 0.20f, 0.98f);
+                GUI.DrawTexture(panel, Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                GUI.Label(new Rect(panel.x + 24, panel.y + 19, 280, 38),
+                    progress.Complete ? "关卡完成" : "游戏暂停", title);
+                if (GUI.Button(new Rect(panel.x + 24, panel.y + 66, 280, 42), "重新开始  [R]", button))
+                    Restart();
+                if (GUI.Button(new Rect(panel.x + 24, panel.y + 119, 280, 42),
+                    progress.Complete ? "退出游戏" : "继续游戏  [Esc]", button))
+                {
+                    if (progress.Complete)
+                        Application.Quit();
+                    else
+                        SetMenu(false);
+                }
+            }
+            GUI.color = previousColor;
+            GUI.matrix = previous;
+        }
+    }
+}
