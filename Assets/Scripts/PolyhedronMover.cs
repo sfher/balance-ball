@@ -11,6 +11,9 @@ namespace BalanceBall
         private const float TurnSpeed = 120f;
         private const float RollingTurnSpeed = 72f;
         private const float TurningRollTorqueScale = 0.72f;
+        private const float HammerPushSpeed = 3.6f;
+        private const float HammerPushDuration = 1.05f;
+        private const float HammerDropSpeed = 0.55f;
         public Vector3 Center => body.position;
 
         public Vector3 Foot
@@ -35,6 +38,9 @@ namespace BalanceBall
         private readonly Collider[] nearbyWalls = new Collider[16];
         private readonly float[] initialPenetrations = new float[16];
         private Collider shape;
+        private Vector3 hammerDirection;
+        private float hammerPushRemaining;
+        private float hammerDropRemaining;
 
         public PolyhedronMover(PolyhedronRig rig, Transform pointer)
         {
@@ -67,6 +73,9 @@ namespace BalanceBall
         public void Place(Vector3 foot, float heading, Form form)
         {
             rig.ClearSupport();
+            rig.ConsumePush();
+            hammerPushRemaining = 0;
+            hammerDropRemaining = 0;
             Heading = heading;
             bool isCube = form == Form.Cube;
             cube.gameObject.SetActive(isCube);
@@ -76,7 +85,7 @@ namespace BalanceBall
             body.mass = isCube ? 1f : 0.65f;
             body.ResetInertiaTensor();
             float restHeight = isCube ? cube.size.y * 0.5f - cube.center.y :
-                -tetrahedron.sharedMesh.bounds.min.y + 0.01f;
+                -tetrahedron.sharedMesh.bounds.min.y * tetrahedron.transform.localScale.y + 0.01f;
             body.position = foot + Vector3.up * restHeight;
             body.rotation = Quaternion.Euler(0, isCube ? heading : heading + 180f, 0);
             body.linearVelocity = Vector3.zero;
@@ -95,6 +104,23 @@ namespace BalanceBall
 
         public void Step(int roll, int turn, float delta)
         {
+            Vector3 push = rig.ConsumePush();
+            if (hammerDropRemaining > 0f)
+            {
+                hammerDropRemaining -= delta;
+                LimitHammerDrop();
+                return;
+            }
+            if (push != Vector3.zero && hammerPushRemaining <= 0f)
+            {
+                hammerDirection = push;
+                hammerPushRemaining = HammerPushDuration;
+            }
+            if (hammerPushRemaining > 0f)
+            {
+                ApplyHammerPush(delta);
+                return;
+            }
             if (!OnGround())
                 return;
 
@@ -116,6 +142,30 @@ namespace BalanceBall
                 float torque = turn == 0 ? RollTorque : RollTorque * TurningRollTorqueScale;
                 body.AddTorque(axis * (roll * torque), ForceMode.Force);
             }
+        }
+
+        private void ApplyHammerPush(float delta)
+        {
+            hammerPushRemaining -= delta;
+            // Stop the shove as soon as the trailing side clears the deck.
+            Vector3 trailingSide = body.position - hammerDirection * 0.45f + Vector3.up * 0.1f;
+            bool overDeck = Physics.Raycast(trailingSide, Vector3.down, 1.4f, GroundMask);
+            if (!overDeck || hammerPushRemaining <= 0f)
+            {
+                hammerPushRemaining = 0f;
+                if (!overDeck)
+                    hammerDropRemaining = 1.15f;
+                LimitHammerDrop();
+                return;
+            }
+            body.linearVelocity = hammerDirection * HammerPushSpeed + Vector3.up * Mathf.Min(body.linearVelocity.y, 0f);
+            body.angularVelocity = Vector3.Cross(Vector3.up, hammerDirection) * 3.5f;
+        }
+
+        private void LimitHammerDrop()
+        {
+            body.linearVelocity = hammerDirection * HammerDropSpeed + Vector3.up * Mathf.Min(body.linearVelocity.y, 0f);
+            body.angularVelocity = Vector3.ClampMagnitude(body.angularVelocity, 1.5f);
         }
 
         private float ClearYaw(float requested)

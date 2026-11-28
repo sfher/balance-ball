@@ -8,6 +8,12 @@ namespace BalanceBall
         public const int WallLayer = 7;
 
         public bool gameplayTest;
+        public bool keyDoorTest;
+        public bool trapTest;
+        public TrapCourse trapCourse;
+        internal bool IsPracticeCourse => keyDoorTest || trapTest;
+        public KeyPickup[] keys;
+        public LockedDoor[] lockedDoors;
         public Transform start;
         public PolyhedronRig player;
         public Transform headingIndicator;
@@ -28,5 +34,16 @@ namespace BalanceBall
         }
 
         internal PolyhedronMover CreatePlayer() => player.CreateMover(headingIndicator);
+
+        internal void ResetKeysAndDoors()
+        {
+            player.ClearKey();
+            if (keys != null)
+                foreach (KeyPickup key in keys)
+                    key.ResetPickup();
+            if (lockedDoors != null)
+                foreach (LockedDoor lockedDoor in lockedDoors)
+                    lockedDoor.ResetDoor();
+        }
     }
 }

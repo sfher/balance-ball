@@ -11,6 +11,43 @@ namespace BalanceBall
         public Rigidbody body;
         public BoxCollider cube;
         public MeshCollider tetrahedron;
+        public bool HasKey { get; private set; }
+        private bool respawnRequested;
+        private Vector3 pendingPush;
+
+        internal Vector3 ConsumePush()
+        {
+            Vector3 push = pendingPush;
+            pendingPush = Vector3.zero;
+            return push;
+        }
+
+        internal bool ConsumeRespawnRequest()
+        {
+            bool requested = respawnRequested;
+            respawnRequested = false;
+            return requested;
+        }
+
+        internal bool IsSupportedBy(Collider surface) => supports.Contains(surface);
+
+        internal bool TryTakeKey()
+        {
+            if (HasKey)
+                return false;
+            HasKey = true;
+            return true;
+        }
+
+        internal bool TrySpendKey()
+        {
+            if (!HasKey)
+                return false;
+            HasKey = false;
+            return true;
+        }
+
+        internal void ClearKey() => HasKey = false;
 
         internal PolyhedronMover CreateMover(Transform pointer) => new(this, pointer);
 
@@ -26,10 +63,33 @@ namespace BalanceBall
 
         internal void ClearSupport() => supports.Clear();
 
-        private void OnCollisionEnter(Collision collision) => UpdateSupport(collision);
-        private void OnCollisionStay(Collision collision) => UpdateSupport(collision);
+        private void OnCollisionEnter(Collision collision)
+        {
+            HandleCollision(collision);
+            if (collision.rigidbody && collision.rigidbody.TryGetComponent(out PendulumTrap pendulum))
+                pendingPush = pendulum.PushDirection(collision.collider);
+        }
+        private void OnCollisionStay(Collision collision) => HandleCollision(collision);
         private void OnCollisionExit(Collision collision) => supports.Remove(collision.collider);
         private void OnDisable() => ClearSupport();
+
+        private void OnTriggerEnter(Collider other) => HandleTrigger(other);
+        private void OnTriggerStay(Collider other) => HandleTrigger(other);
+
+        private void HandleTrigger(Collider other)
+        {
+            if (other.TryGetComponent<LethalTrap>(out _))
+                respawnRequested = true;
+            if (other.TryGetComponent(out KeyPickup key))
+                key.TryCollect(this);
+        }
+
+        private void HandleCollision(Collision collision)
+        {
+            UpdateSupport(collision);
+            if (collision.collider.gameObject.layer == WhiteboxLevel.WallLayer)
+                collision.collider.GetComponentInParent<LockedDoor>()?.TryOpen(this);
+        }
 
         private void UpdateSupport(Collision collision)
         {
@@ -42,6 +102,8 @@ namespace BalanceBall
                     if (collision.GetContact(i).normal.y >= MinimumSupportNormalY)
                     {
                         supports.Add(surface);
+                        if (surface.TryGetComponent(out TrapFloor floor))
+                            floor.MarkSupport(this);
                         return;
                     }
                 }

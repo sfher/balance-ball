@@ -6,8 +6,8 @@ namespace BalanceBall
     public sealed class WhiteboxGame : MonoBehaviour
     {
         private const int CameraObstructionMask = (1 << WhiteboxLevel.GroundLayer) | (1 << WhiteboxLevel.WallLayer);
-        private static readonly Vector3 CubeCameraOffset = new(0f, 1.6f, -6.4f);
-        private static readonly Vector3 TetrahedronCameraOffset = new(0f, 0.8f, -4.8f);
+        private static readonly Vector3 CubeCameraOffset = new(0f, 1.28f, -5.12f);
+        private static readonly Vector3 TetrahedronCameraOffset = new(0f, 0.64f, -3.84f);
 
         [SerializeField] private WhiteboxLevel level;
 
@@ -46,19 +46,24 @@ namespace BalanceBall
         private void Restart()
         {
             progress.Restart(level.start.position, level.start.eulerAngles.y);
+            level.ResetKeysAndDoors();
+            level.trapCourse?.RestartCourse();
             SetMenu(false);
             roll = turn = 0;
             Respawn();
-            level.Refresh(false, false);
+            if (!level.IsPracticeCourse)
+                level.Refresh(false, false);
         }
 
         private void Respawn()
         {
+            level.player.ConsumeRespawnRequest();
+            level.trapCourse?.RestoreRecurringFloors();
             progress.Respawn();
             mover.Place(progress.Checkpoint, progress.CheckpointHeading, progress.CurrentForm);
             previousFoot = mover.Foot;
-            inConverter = level.converter.Contains(mover.Foot);
-            inCheckpoint = level.checkpoint.Contains(mover.Foot);
+            inConverter = !level.IsPracticeCourse && level.converter.Contains(mover.Foot);
+            inCheckpoint = !level.IsPracticeCourse && level.checkpoint.Contains(mover.Foot);
             inGoal = false;
             enteredPassage = false;
             Follow(1);
@@ -113,11 +118,13 @@ namespace BalanceBall
             Vector3 previous = previousFoot;
             previousFoot = mover.Foot;
             mover.Step(roll, turn, delta);
-            if (mover.Foot.y < -5f)
+            if (level.player.ConsumeRespawnRequest() || mover.Foot.y < -5f)
             {
                 Respawn();
                 return;
             }
+            if (level.IsPracticeCourse)
+                return;
             if (mover.Foot.y < -0.1f)
             {
                 enteredPassage = false;
@@ -200,6 +207,11 @@ namespace BalanceBall
 
         private string Hint()
         {
+            if (level.trapTest)
+                return "前方戳刺 · 右方塌陷 · 后方摆锤 · 左方重现方块";
+            if (level.keyDoorTest)
+                return level.player.HasKey ? "钥匙 1/1 · 碰门消耗钥匙，掉落会保留" :
+                    "钥匙 0/1 · 翻滚碰到金色方块即可拾取";
             if (inConverter)
                 return "E  切换形态 · 旁边的平台可以记录检查点";
             if (inCheckpoint)
@@ -238,7 +250,9 @@ namespace BalanceBall
             GUI.color = new Color(0.09f, 0.14f, 0.20f, 0.94f);
             GUI.DrawTexture(new Rect(16, 16, 474, 105), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            GUI.Label(new Rect(30, 23, 450, 32), (level.gameplayTest ? "玩法测试场   /   " : "L-001   首关白盒   /   ") + FormName(), title);
+            string sceneTitle = level.trapTest ? "陷阱测试场" :
+                level.keyDoorTest ? "钥匙与门测试场" : level.gameplayTest ? "玩法测试场" : "L-001 首关白盒";
+            GUI.Label(new Rect(30, 23, 450, 32), sceneTitle + "   /   " + FormName(), title);
             GUI.Label(new Rect(30, 57, 450, 27), Hint(), text);
             GUI.Label(new Rect(30, 86, 450, 26), "W/S  翻滚      A/D  转向      Esc  菜单", text);
             if (menu || progress.Complete)
