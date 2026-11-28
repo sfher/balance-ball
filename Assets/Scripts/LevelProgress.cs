@@ -1,0 +1,59 @@
+using UnityEngine;
+
+namespace BalanceBall
+{
+    internal enum Form { Cube, Tetrahedron }
+
+    internal sealed class LevelProgress
+    {
+        public Form CurrentForm { get; private set; }
+        public bool TetrahedronUnlocked { get; private set; }
+        public bool DoorOpen { get; private set; }
+        public bool ClearedPassage { get; private set; }
+        public bool Complete { get; private set; }
+        public Vector3 Checkpoint { get; private set; }
+        public float CheckpointHeading { get; private set; }
+        private Form checkpointForm;
+
+        public void Restart(Vector3 start, float heading)
+        {
+            CurrentForm = Form.Cube;
+            TetrahedronUnlocked = DoorOpen = ClearedPassage = Complete = false;
+            SaveCheckpoint(start, heading);
+        }
+
+        public void SaveCheckpoint(Vector3 position, float heading)
+        {
+            Checkpoint = position;
+            CheckpointHeading = heading;
+            checkpointForm = CurrentForm;
+        }
+
+        public void Respawn() => CurrentForm = checkpointForm;
+
+        public void UnlockTetrahedron() => TetrahedronUnlocked = true;
+
+        public void ToggleForm()
+        {
+            if (TetrahedronUnlocked)
+                CurrentForm = CurrentForm == Form.Cube ? Form.Tetrahedron : Form.Cube;
+        }
+
+        // Additional door-opening conditions can call OpenDoor without sharing pressure-plate rules.
+        public void PressPlate()
+        {
+            if (CurrentForm == Form.Cube)
+                OpenDoor();
+        }
+
+        public void OpenDoor() => DoorOpen = true;
+
+        public void CrossPassage()
+        {
+            if (CurrentForm == Form.Tetrahedron)
+                ClearedPassage = true;
+        }
+
+        public void EnterGoal() => Complete = DoorOpen && ClearedPassage;
+    }
+}
