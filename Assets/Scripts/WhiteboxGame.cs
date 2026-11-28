@@ -5,11 +5,18 @@ namespace BalanceBall
 {
     public sealed class WhiteboxGame : MonoBehaviour
     {
+        private const int CameraObstructionMask = (1 << WhiteboxLevel.GroundLayer) | (1 << WhiteboxLevel.WallLayer);
+        private static readonly Vector3 CubeCameraOffset = new(0f, 1.6f, -6.4f);
+        private static readonly Vector3 TetrahedronCameraOffset = new(0f, 0.8f, -4.8f);
+
         [SerializeField] private WhiteboxLevel level;
 
         private readonly LevelProgress progress = new();
         private PolyhedronMover mover;
         private Camera followCamera;
+        private Vector3 cameraAnchor;
+        private Vector3 cameraOffset;
+        private float cameraHeading;
         private bool inConverter;
         private bool inCheckpoint;
         private bool inGoal;
@@ -28,10 +35,9 @@ namespace BalanceBall
 
             mover = level.CreatePlayer();
             followCamera = Camera.main;
-            followCamera.clearFlags = CameraClearFlags.SolidColor;
+            followCamera.clearFlags = level.gameplayTest ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
             followCamera.backgroundColor = new Color32(29, 41, 57, 255);
             followCamera.fieldOfView = 47f;
-            followCamera.transform.rotation = Quaternion.LookRotation(new Vector3(-5.5f, -10, 10));
             followCamera.farClipPlane = 120;
             Physics.SyncTransforms();
             Restart();
@@ -72,8 +78,6 @@ namespace BalanceBall
 
             roll = Axis(keyboard.wKey.isPressed, keyboard.sKey.isPressed);
             turn = Axis(keyboard.dKey.isPressed, keyboard.aKey.isPressed);
-            if (keyboard.aKey.isPressed || keyboard.dKey.isPressed)
-                roll = 0;
             if (keyboard.eKey.wasPressedThisFrame)
                 SwitchForm();
         }
@@ -176,10 +180,22 @@ namespace BalanceBall
 
         private void Follow(float blend)
         {
-            // Keep the world orientation fixed and look slightly ahead along the main route.
-            Vector3 foot = mover.Foot;
-            Vector3 target = new Vector3(foot.x + 5.5f, Mathf.Max(foot.y, 0) + 9.8f, foot.z - 8.2f);
-            followCamera.transform.position = Vector3.Lerp(followCamera.transform.position, target, blend);
+            Vector3 targetOffset = progress.CurrentForm == Form.Cube ? CubeCameraOffset : TetrahedronCameraOffset;
+            cameraAnchor = Vector3.Lerp(cameraAnchor, mover.Center, blend);
+            cameraHeading = Mathf.LerpAngle(cameraHeading, mover.Heading, blend);
+            cameraOffset = Vector3.Lerp(cameraOffset, targetOffset, blend);
+
+            Quaternion facing = Quaternion.Euler(0, cameraHeading, 0);
+            Vector3 offset = facing * cameraOffset;
+            // Pull the camera in when walls or the terrain obscure the player.
+            Vector3 direction = offset.normalized;
+            if (Physics.SphereCast(cameraAnchor, 0.18f, direction, out RaycastHit hit,
+                offset.magnitude, CameraObstructionMask, QueryTriggerInteraction.Ignore))
+                offset = direction * Mathf.Max(0f, hit.distance - 0.05f);
+
+            Vector3 position = cameraAnchor + offset;
+            Vector3 lookAt = cameraAnchor + facing * new Vector3(0f, 0.2f, 1.6f);
+            followCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookAt - position));
         }
 
         private string Hint()

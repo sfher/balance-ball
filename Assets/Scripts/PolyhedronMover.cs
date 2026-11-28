@@ -8,11 +8,16 @@ namespace BalanceBall
         private const int WallMask = 1 << WhiteboxLevel.WallLayer;
         private const float TurnSample = 0.6f;
         private const float ContactTolerance = 0.001f;
+        private const float TurnSpeed = 120f;
+        private const float RollingTurnSpeed = 72f;
+        private const float TurningRollTorqueScale = 0.72f;
+        public Vector3 Center => body.position;
+
         public Vector3 Foot
         {
             get
             {
-                Vector3 center = body.position;
+                Vector3 center = Center;
                 center.y = shape.bounds.min.y;
                 return center;
             }
@@ -22,6 +27,7 @@ namespace BalanceBall
         private const float TorqueScale = 1.1f * 1.8f;
         private float RollTorque => (shape == cube ? 6.6f : 2.8f) * TorqueScale;
 
+        private readonly PolyhedronRig rig;
         private readonly Rigidbody body;
         private readonly BoxCollider cube;
         private readonly MeshCollider tetrahedron;
@@ -30,11 +36,12 @@ namespace BalanceBall
         private readonly float[] initialPenetrations = new float[16];
         private Collider shape;
 
-        public PolyhedronMover(Rigidbody body, BoxCollider cube, MeshCollider tetrahedron, Transform pointer)
+        public PolyhedronMover(PolyhedronRig rig, Transform pointer)
         {
-            this.body = body;
-            this.cube = cube;
-            this.tetrahedron = tetrahedron;
+            this.rig = rig;
+            body = rig.body;
+            cube = rig.cube;
+            tetrahedron = rig.tetrahedron;
             this.pointer = pointer;
             body.centerOfMass = Vector3.zero;
             body.angularDamping = 2.2f;
@@ -59,6 +66,7 @@ namespace BalanceBall
 
         public void Place(Vector3 foot, float heading, Form form)
         {
+            rig.ClearSupport();
             Heading = heading;
             bool isCube = form == Form.Cube;
             cube.gameObject.SetActive(isCube);
@@ -92,17 +100,21 @@ namespace BalanceBall
 
             if (turn != 0)
             {
-                float yaw = ClearYaw(turn * 120f * delta);
+                float turnSpeed = roll == 0 ? TurnSpeed : RollingTurnSpeed;
+                float yaw = ClearYaw(turn * turnSpeed * delta);
                 Heading = Mathf.Repeat(Heading + yaw, 360f);
-                body.MoveRotation(Quaternion.AngleAxis(yaw, Vector3.up) * body.rotation);
+                Quaternion yawRotation = Quaternion.AngleAxis(yaw, Vector3.up);
+                body.MoveRotation(yawRotation * body.rotation);
                 Vector3 velocity = body.linearVelocity;
-                float braking = Mathf.Exp(-12f * delta);
-                body.linearVelocity = new Vector3(velocity.x * braking, velocity.y, velocity.z * braking);
+                float braking = Mathf.Exp(-(roll == 0 ? 12f : 1.2f) * delta);
+                body.linearVelocity = yawRotation * new Vector3(velocity.x * braking, velocity.y, velocity.z * braking);
+                body.angularVelocity = yawRotation * body.angularVelocity;
             }
-            else if (roll != 0)
+            if (roll != 0)
             {
                 Vector3 axis = Quaternion.Euler(0, Heading, 0) * Vector3.right;
-                body.AddTorque(axis * (roll * RollTorque), ForceMode.Force);
+                float torque = turn == 0 ? RollTorque : RollTorque * TurningRollTorqueScale;
+                body.AddTorque(axis * (roll * torque), ForceMode.Force);
             }
         }
 
@@ -144,7 +156,7 @@ namespace BalanceBall
         private bool OnGround()
         {
             float reach = body.position.y - shape.bounds.min.y + 0.075f;
-            return Physics.Raycast(body.position, Vector3.down, reach, GroundMask);
+            return rig.HasSupportingContact() || Physics.Raycast(body.position, Vector3.down, reach, GroundMask);
         }
 
         public void UpdatePointer()
