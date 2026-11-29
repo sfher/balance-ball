@@ -232,7 +232,10 @@ namespace BalanceBall.Editor
                 if (!component || component.gameObject.scene != scene) issues.Add("WhiteboxLevel / " + field);
             }
             foreach (var field in new[]{"start","player","headingIndicator"}) Require(field);
-            if (!level.keyDoorTest && !level.trapTest)
+            if (level.formTest && (!level.converter || !level.player || !level.player.octahedron ||
+                !level.player.dodecahedron || !level.player.icosahedron))
+                issues.Add("形态测试场 / 转换装置与三种新增形态");
+            if (!level.keyDoorTest && !level.trapTest && !level.formTest)
                 foreach (var field in new[]{"plate","converter","checkpoint","goal","passageEntry","passageExit","passageInterior","door"}) Require(field);
             var roots = scene.GetRootGameObjects();
             IEnumerable<T> Components<T>() where T : Component => roots.SelectMany(r => r.GetComponentsInChildren<T>(true));

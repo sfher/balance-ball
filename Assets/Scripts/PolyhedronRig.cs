@@ -11,6 +11,9 @@ namespace BalanceBall
         public Rigidbody body;
         public BoxCollider cube;
         public MeshCollider tetrahedron;
+        public MeshCollider octahedron;
+        public MeshCollider dodecahedron;
+        public MeshCollider icosahedron;
         public bool HasKey { get; private set; }
         private bool respawnRequested;
         private Vector3 pendingPush;

@@ -62,7 +62,7 @@ namespace BalanceBall
             progress.Respawn();
             mover.Place(progress.Checkpoint, progress.CheckpointHeading, progress.CurrentForm);
             previousFoot = mover.Foot;
-            inConverter = !level.IsPracticeCourse && level.converter.Contains(mover.Foot);
+            inConverter = level.converter && level.converter.Contains(mover.Foot);
             inCheckpoint = !level.IsPracticeCourse && level.checkpoint.Contains(mover.Foot);
             inGoal = false;
             enteredPassage = false;
@@ -109,7 +109,9 @@ namespace BalanceBall
         {
             if (!inConverter)
                 return;
-            progress.ToggleForm();
+            progress.ToggleForm(level.formTest);
+            if (level.formTest)
+                progress.SaveCheckpoint(level.start.position, level.start.eulerAngles.y);
             mover.ChangeForm(progress.CurrentForm);
         }
 
@@ -123,6 +125,8 @@ namespace BalanceBall
                 Respawn();
                 return;
             }
+            if (level.formTest)
+                inConverter = level.converter.Contains(mover.Foot);
             if (level.IsPracticeCourse)
                 return;
             if (mover.Foot.y < -0.1f)
@@ -187,7 +191,13 @@ namespace BalanceBall
 
         private void Follow(float blend)
         {
-            Vector3 targetOffset = progress.CurrentForm == Form.Cube ? CubeCameraOffset : TetrahedronCameraOffset;
+            Vector3 targetOffset = progress.CurrentForm switch
+            {
+                Form.Tetrahedron => TetrahedronCameraOffset,
+                Form.Dodecahedron => CubeCameraOffset * 1.4f,
+                Form.Icosahedron => CubeCameraOffset * 2.2f,
+                _ => CubeCameraOffset
+            };
             cameraAnchor = Vector3.Lerp(cameraAnchor, mover.Center, blend);
             cameraHeading = Mathf.LerpAngle(cameraHeading, mover.Heading, blend);
             cameraOffset = Vector3.Lerp(cameraOffset, targetOffset, blend);
@@ -207,6 +217,9 @@ namespace BalanceBall
 
         private string Hint()
         {
+            if (level.formTest)
+                return inConverter ? "E  循环切换 · 出生方向为前，右转试爬坡" :
+                    "前方直道 · 右方陡坡 · 后方横沟 · 左方窄口";
             if (level.trapTest)
                 return "前方戳刺 · 右方塌陷 · 后方摆锤 · 左方重现方块";
             if (level.keyDoorTest)
@@ -227,7 +240,15 @@ namespace BalanceBall
             return "窄口已通过 · 前往绿色终点";
         }
 
-        private string FormName() => progress.CurrentForm == Form.Cube ? "正六面体" : "正四面体";
+        private string FormName() => progress.CurrentForm switch
+        {
+            Form.Cube => "正六面体",
+            Form.Tetrahedron => "正四面体",
+            Form.Octahedron => "正八面体",
+            Form.Dodecahedron => "正十二面体",
+            Form.Icosahedron => "正二十面体",
+            _ => string.Empty
+        };
 
         private void OnGUI()
         {
@@ -250,7 +271,7 @@ namespace BalanceBall
             GUI.color = new Color(0.09f, 0.14f, 0.20f, 0.94f);
             GUI.DrawTexture(new Rect(16, 16, 474, 105), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            string sceneTitle = level.trapTest ? "陷阱测试场" :
+            string sceneTitle = level.formTest ? "形态测试场" : level.trapTest ? "陷阱测试场" :
                 level.keyDoorTest ? "钥匙与门测试场" : level.gameplayTest ? "玩法测试场" : "L-001 首关白盒";
             GUI.Label(new Rect(30, 23, 450, 32), sceneTitle + "   /   " + FormName(), title);
             GUI.Label(new Rect(30, 57, 450, 27), Hint(), text);

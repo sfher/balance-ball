@@ -14,6 +14,11 @@ namespace BalanceBall
         private const float HammerPushSpeed = 3.6f;
         private const float HammerPushDuration = 1.05f;
         private const float HammerDropSpeed = 0.55f;
+        private const float NormalAngularDamping = 2.2f;
+        private const float NormalLinearDamping = 0.45f;
+        private const float DownhillSpinAllowance = 12f;
+        private float normalSpinLimit;
+        private float downhillBlend;
         public Vector3 Center => body.position;
 
         public Vector3 Foot
@@ -28,12 +33,12 @@ namespace BalanceBall
 
         public float Heading { get; private set; }
         private const float TorqueScale = 1.1f * 1.8f;
-        private float RollTorque => (shape == cube ? 6.6f : 2.8f) * TorqueScale;
+        private float rollTorque;
 
         private readonly PolyhedronRig rig;
         private readonly Rigidbody body;
         private readonly BoxCollider cube;
-        private readonly MeshCollider tetrahedron;
+        private readonly Collider[] shapes;
         private readonly Transform pointer;
         private readonly Collider[] nearbyWalls = new Collider[16];
         private readonly float[] initialPenetrations = new float[16];
@@ -47,12 +52,9 @@ namespace BalanceBall
             this.rig = rig;
             body = rig.body;
             cube = rig.cube;
-            tetrahedron = rig.tetrahedron;
+            shapes = new Collider[] { cube, rig.tetrahedron, rig.octahedron, rig.dodecahedron, rig.icosahedron };
             this.pointer = pointer;
             body.centerOfMass = Vector3.zero;
-            body.angularDamping = 2.2f;
-            body.linearDamping = 0.45f;
-            body.maxAngularVelocity = 6;
             body.solverIterations = 12;
             body.solverVelocityIterations = 6;
             body.interpolation = RigidbodyInterpolation.Interpolate;
@@ -66,8 +68,19 @@ namespace BalanceBall
                 bounciness = 0f,
                 bounceCombine = PhysicsMaterialCombine.Minimum
             };
-            cube.sharedMaterial = grip;
-            tetrahedron.sharedMaterial = grip;
+            foreach (Collider collider in shapes)
+                if (collider != null)
+                    collider.sharedMaterial = grip;
+
+            if (rig.dodecahedron)
+            {
+                // Model the traction of the broad pentagonal faces on steep ground.
+                var climbingGrip = Object.Instantiate(grip);
+                climbingGrip.name = "Pentagonal face grip";
+                climbingGrip.staticFriction = 2.2f;
+                climbingGrip.dynamicFriction = 1.9f;
+                rig.dodecahedron.sharedMaterial = climbingGrip;
+            }
         }
 
         public void Place(Vector3 foot, float heading, Form form)
@@ -77,17 +90,28 @@ namespace BalanceBall
             hammerPushRemaining = 0;
             hammerDropRemaining = 0;
             Heading = heading;
-            bool isCube = form == Form.Cube;
-            cube.gameObject.SetActive(isCube);
-            tetrahedron.gameObject.SetActive(!isCube);
-            shape = isCube ? cube : tetrahedron;
+            shape = shapes[(int)form];
+            foreach (Collider collider in shapes)
+                if (collider != null)
+                    collider.gameObject.SetActive(collider == shape);
 
-            body.mass = isCube ? 1f : 0.65f;
+            (float mass, float torque, float maxSpin) = form switch
+            {
+                Form.Tetrahedron => (0.65f, 2.8f, 6f),
+                Form.Octahedron => (1f, 6.6f, 6f),
+                Form.Dodecahedron => (3.8f, 48f, 1.8f),
+                Form.Icosahedron => (2.1f, 35f, 3.2f),
+                _ => (1f, 6.6f, 6f)
+            };
+            body.mass = mass;
+            normalSpinLimit = maxSpin;
+            SetDownhillBlend(0f);
+            rollTorque = torque * TorqueScale;
             body.ResetInertiaTensor();
-            float restHeight = isCube ? cube.size.y * 0.5f - cube.center.y :
-                -tetrahedron.sharedMesh.bounds.min.y * tetrahedron.transform.localScale.y + 0.01f;
+            float restHeight = shape is MeshCollider mesh ?
+                -mesh.sharedMesh.bounds.min.y * mesh.transform.localScale.y + 0.01f : cube.size.y * 0.5f - cube.center.y;
             body.position = foot + Vector3.up * restHeight;
-            body.rotation = Quaternion.Euler(0, isCube ? heading : heading + 180f, 0);
+            body.rotation = Quaternion.Euler(0, form == Form.Tetrahedron ? heading + 180f : heading, 0);
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
             body.WakeUp();
@@ -96,7 +120,7 @@ namespace BalanceBall
 
         public void ChangeForm(Form form)
         {
-            Vector3 position = body.position;
+            Vector3 position = Foot;
             if (Physics.Raycast(position + Vector3.up, Vector3.down, out RaycastHit ground, 2.5f, GroundMask))
                 position.y = ground.point.y;
             Place(position, Heading, form);
@@ -121,7 +145,9 @@ namespace BalanceBall
                 ApplyHammerPush(delta);
                 return;
             }
-            if (!OnGround())
+            bool grounded = OnGround();
+            UpdateDownhillRolling(grounded, roll, delta);
+            if (!grounded)
                 return;
 
             if (turn != 0)
@@ -139,9 +165,42 @@ namespace BalanceBall
             if (roll != 0)
             {
                 Vector3 axis = Quaternion.Euler(0, Heading, 0) * Vector3.right;
-                float torque = turn == 0 ? RollTorque : RollTorque * TurningRollTorqueScale;
+                float torque = turn == 0 ? rollTorque : rollTorque * TurningRollTorqueScale;
                 body.AddTorque(axis * (roll * torque), ForceMode.Force);
             }
+        }
+
+        private void UpdateDownhillRolling(bool grounded, int roll, float delta)
+        {
+            float target = 0f;
+            Vector3 velocity = body.linearVelocity;
+            velocity.y = 0f;
+            // On steep ground the contact can be uphill of the center, above the point under it.
+            float reach = (Center.y - shape.bounds.min.y) * 2f + 0.1f;
+            if (grounded && velocity.sqrMagnitude > 0.04f &&
+                Physics.Raycast(Center, Vector3.down, out RaycastHit hit, reach,
+                    GroundMask | WallMask, QueryTriggerInteraction.Ignore))
+            {
+                // The horizontal part of the support normal points down the incline.
+                Vector3 downhill = hit.normal;
+                downhill.y = 0f;
+                Vector3 drive = Quaternion.Euler(0f, Heading, 0f) * Vector3.forward * roll;
+                if (Vector3.Dot(drive, downhill) >= 0f)
+                    target = Mathf.InverseLerp(0.1f, 0.65f, Vector3.Dot(velocity.normalized, downhill));
+            }
+
+            // Ease back to ordinary rolling through facet bounces and the bottom of the slope.
+            float next = Mathf.MoveTowards(downhillBlend, target, delta * (target > downhillBlend ? 4f : 2f));
+            if (next != downhillBlend)
+                SetDownhillBlend(next);
+        }
+
+        private void SetDownhillBlend(float blend)
+        {
+            downhillBlend = blend;
+            body.maxAngularVelocity = normalSpinLimit + DownhillSpinAllowance * blend;
+            body.angularDamping = Mathf.Lerp(NormalAngularDamping, 0.3f, blend);
+            body.linearDamping = Mathf.Lerp(NormalLinearDamping, 0.08f, blend);
         }
 
         private void ApplyHammerPush(float delta)
@@ -212,7 +271,8 @@ namespace BalanceBall
         public void UpdatePointer()
         {
             Quaternion yaw = Quaternion.Euler(0, Heading, 0);
-            Vector3 ahead = Foot + yaw * Vector3.forward;
+            float lead = shape == rig.icosahedron ? 2.4f : shape == rig.dodecahedron ? 1.5f : 1f;
+            Vector3 ahead = Foot + yaw * Vector3.forward * lead;
             RaycastHit ground = default;
             bool show = OnGround() && Physics.Raycast(ahead + Vector3.up * 0.55f, Vector3.down,
                 out ground, 1f, GroundMask);

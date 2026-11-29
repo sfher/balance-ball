@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace BalanceBall
 {
-    internal enum Form { Cube, Tetrahedron }
+    internal enum Form { Cube, Tetrahedron, Octahedron, Dodecahedron, Icosahedron }
 
     internal sealed class LevelProgress
     {
@@ -33,9 +33,11 @@ namespace BalanceBall
 
         public void UnlockTetrahedron() => TetrahedronUnlocked = true;
 
-        public void ToggleForm()
+        public void ToggleForm(bool allForms)
         {
-            if (TetrahedronUnlocked)
+            if (allForms)
+                CurrentForm = CurrentForm == Form.Icosahedron ? Form.Cube : (Form)((int)CurrentForm + 1);
+            else if (TetrahedronUnlocked)
                 CurrentForm = CurrentForm == Form.Cube ? Form.Tetrahedron : Form.Cube;
         }
 

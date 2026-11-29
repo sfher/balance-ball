@@ -10,8 +10,9 @@ namespace BalanceBall
         public bool gameplayTest;
         public bool keyDoorTest;
         public bool trapTest;
+        public bool formTest;
         public TrapCourse trapCourse;
-        internal bool IsPracticeCourse => keyDoorTest || trapTest;
+        internal bool IsPracticeCourse => keyDoorTest || trapTest || formTest;
         public KeyPickup[] keys;
         public LockedDoor[] lockedDoors;
         public Transform start;
