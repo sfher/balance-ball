@@ -172,7 +172,8 @@ namespace BalanceBall.Editor
             int group = Undo.GetCurrentGroup();
             var obj = (GameObject)PrefabUtility.InstantiatePrefab(prefab, target);
             Undo.RegisterCreatedObjectUndo(obj, "放置 " + prefab.name);
-            bool trap = obj.GetComponentInChildren<SpikeTrap>() || obj.GetComponentInChildren<PendulumTrap>() || obj.GetComponentInChildren<TrapFloor>();
+            bool trap = obj.GetComponentInChildren<SpikeTrap>() || obj.GetComponentInChildren<PendulumTrap>() ||
+                obj.GetComponentInChildren<TrapFloor>() || obj.GetComponentInChildren<RecallBridge>();
             if (trap && !level.trapCourse)
             {
                 var root = new GameObject("Traps");
@@ -256,6 +257,8 @@ namespace BalanceBall.Editor
                 if (level.lockedDoors == null || !level.lockedDoors.Contains(door)) issues.Add(door.name + " / lockedDoors");
             foreach (var floor in Components<TrapFloor>())
                 if (!level.trapCourse || !floor.transform.IsChildOf(level.trapCourse.transform)) issues.Add(floor.name + " / trapCourse");
+            foreach (var bridge in Components<RecallBridge>())
+                if (!level.trapCourse || !bridge.transform.IsChildOf(level.trapCourse.transform)) issues.Add(bridge.name + " / trapCourse");
             if (issues.Count > 0) Selection.activeObject = level;
             return issues.Count == 0 ? "关卡引用检查通过。" : string.Join("\n", issues);
         }

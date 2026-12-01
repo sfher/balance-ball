@@ -74,7 +74,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3330069804150666495}
-  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+  m_Mesh: {fileID: 4300000, guid: edfd977d2ea79e7449358ee2a61cf41c, type: 2}
 --- !u!23 &6963932205213307306
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -100,7 +100,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 522de47ed7f2f404db467bcdee878489, type: 2}
+  - {fileID: 2100000, guid: 66523c46406e8af45a6a1edd7126aa2d, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -158,5 +158,19 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BalanceBall.TrapFloor
   recurring: 0
-  secondsBeforeDrop: 0.25
+  secondsBeforeDrop: 0.16
   reappearAfter: 3
+  crackedStages:
+  - {fileID: 4300000, guid: a30a592eab4af8442b37edf1f8e311c1, type: 2}
+  - {fileID: 4300000, guid: f2137ba7cb16cc64781da2140428a895, type: 2}
+  breakingStage: {fileID: 4300000, guid: 726e7898482755c408a41dca0326af5b, type: 2}
+  fragments:
+  - {fileID: 4300000, guid: d35c74f745934734c8380393bcc7bc12, type: 2}
+  - {fileID: 4300000, guid: 645e518fc85e6b246b7a227d566c0303, type: 2}
+  - {fileID: 4300000, guid: 68cf1d72458dd0b4bb3aac259e8b1f5f, type: 2}
+  - {fileID: 4300000, guid: e46de83e8ac4b4641a9deb5c8e264585, type: 2}
+  - {fileID: 4300000, guid: a94a2d1d5002dc646ac21f12c8305c91, type: 2}
+  - {fileID: 4300000, guid: 304b8220226d1274187d81436d44d054, type: 2}
+  - {fileID: 4300000, guid: 48e6290c6cb9c6940ae84a2a98095f5c, type: 2}
+  - {fileID: 4300000, guid: a49b1fa95421ee34bb514f17a9c4c601, type: 2}
+  - {fileID: 4300000, guid: 84d77aab3eee2cf43822aee4775ff216, type: 2}

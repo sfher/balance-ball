@@ -5,8 +5,8 @@ namespace BalanceBall
     [RequireComponent(typeof(Rigidbody))]
     public sealed class PendulumTrap : MonoBehaviour
     {
-        [SerializeField, Min(0.1f)] private float period = 4f;
-        [SerializeField, Range(0f, 85f)] private float swingAngle = 55f;
+        [SerializeField, Min(0.1f)] private float period = 6f;
+        [SerializeField, Range(0f, 85f)] private float swingAngle = 78f;
         [SerializeField] private Collider head;
         private Rigidbody pivot;
         private Quaternion restRotation;

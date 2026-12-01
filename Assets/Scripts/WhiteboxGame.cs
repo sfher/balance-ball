@@ -6,6 +6,7 @@ namespace BalanceBall
     public sealed class WhiteboxGame : MonoBehaviour
     {
         private const int CameraObstructionMask = (1 << WhiteboxLevel.GroundLayer) | (1 << WhiteboxLevel.WallLayer);
+        private const float CameraOrbitDegreesPerSecond = 100f;
         private static readonly Vector3 CubeCameraOffset = new(0f, 1.28f, -5.12f);
         private static readonly Vector3 TetrahedronCameraOffset = new(0f, 0.64f, -3.84f);
 
@@ -14,9 +15,9 @@ namespace BalanceBall
         private readonly LevelProgress progress = new();
         private PolyhedronMover mover;
         private Camera followCamera;
-        private Vector3 cameraAnchor;
         private Vector3 cameraOffset;
         private float cameraHeading;
+        private float orbitYaw;
         private bool inConverter;
         private bool inCheckpoint;
         private bool inGoal;
@@ -35,7 +36,9 @@ namespace BalanceBall
 
             mover = level.CreatePlayer();
             followCamera = Camera.main;
-            followCamera.clearFlags = level.gameplayTest ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
+            followCamera.clearFlags = level.gameplayTest && !level.IsPracticeCourse
+                ? CameraClearFlags.SolidColor
+                : CameraClearFlags.Skybox;
             followCamera.backgroundColor = new Color32(29, 41, 57, 255);
             followCamera.fieldOfView = 47f;
             followCamera.farClipPlane = 120;
@@ -46,6 +49,7 @@ namespace BalanceBall
         private void Restart()
         {
             progress.Restart(level.start.position, level.start.eulerAngles.y);
+            level.GetComponentInChildren<LevelProps>()?.Restore();
             level.ResetKeysAndDoors();
             level.trapCourse?.RestartCourse();
             SetMenu(false);
@@ -61,6 +65,7 @@ namespace BalanceBall
             level.trapCourse?.RestoreRecurringFloors();
             progress.Respawn();
             mover.Place(progress.Checkpoint, progress.CheckpointHeading, progress.CurrentForm);
+            orbitYaw = 0f;
             previousFoot = mover.Foot;
             inConverter = level.converter && level.converter.Contains(mover.Foot);
             inCheckpoint = !level.IsPracticeCourse && level.checkpoint.Contains(mover.Foot);
@@ -83,7 +88,14 @@ namespace BalanceBall
 
             roll = Axis(keyboard.wKey.isPressed, keyboard.sKey.isPressed);
             turn = Axis(keyboard.dKey.isPressed, keyboard.aKey.isPressed);
-            if (keyboard.eKey.wasPressedThisFrame)
+            int orbit = Axis(keyboard.qKey.isPressed, keyboard.eKey.isPressed);
+            orbitYaw = Mathf.Repeat(orbitYaw + orbit * CameraOrbitDegreesPerSecond * Time.deltaTime, 360f);
+            if (keyboard.cKey.wasPressedThisFrame)
+            {
+                orbitYaw = 0f;
+                cameraHeading = mover.Heading;
+            }
+            if (keyboard.fKey.wasPressedThisFrame)
                 SwitchForm();
         }
 
@@ -198,11 +210,11 @@ namespace BalanceBall
                 Form.Icosahedron => CubeCameraOffset * 2.2f,
                 _ => CubeCameraOffset
             };
-            cameraAnchor = Vector3.Lerp(cameraAnchor, mover.Center, blend);
+            Vector3 cameraAnchor = mover.Center;
             cameraHeading = Mathf.LerpAngle(cameraHeading, mover.Heading, blend);
             cameraOffset = Vector3.Lerp(cameraOffset, targetOffset, blend);
 
-            Quaternion facing = Quaternion.Euler(0, cameraHeading, 0);
+            Quaternion facing = Quaternion.Euler(0, cameraHeading + orbitYaw, 0);
             Vector3 offset = facing * cameraOffset;
             // Pull the camera in when walls or the terrain obscure the player.
             Vector3 direction = offset.normalized;
@@ -211,14 +223,13 @@ namespace BalanceBall
                 offset = direction * Mathf.Max(0f, hit.distance - 0.05f);
 
             Vector3 position = cameraAnchor + offset;
-            Vector3 lookAt = cameraAnchor + facing * new Vector3(0f, 0.2f, 1.6f);
-            followCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookAt - position));
+            followCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(-direction));
         }
 
         private string Hint()
         {
             if (level.formTest)
-                return inConverter ? "E  循环切换 · 出生方向为前，右转试爬坡" :
+                return inConverter ? "F  循环切换 · 出生方向为前，右转试爬坡" :
                     "前方直道 · 右方陡坡 · 后方横沟 · 左方窄口";
             if (level.trapTest)
                 return "前方戳刺 · 右方塌陷 · 后方摆锤 · 左方重现方块";
@@ -226,7 +237,7 @@ namespace BalanceBall
                 return level.player.HasKey ? "钥匙 1/1 · 碰门消耗钥匙，掉落会保留" :
                     "钥匙 0/1 · 翻滚碰到金色方块即可拾取";
             if (inConverter)
-                return "E  切换形态 · 旁边的平台可以记录检查点";
+                return "F  切换形态 · 旁边的平台可以记录检查点";
             if (inCheckpoint)
                 return "检查点已记录 · " + FormName();
             if (inGoal)
@@ -275,7 +286,7 @@ namespace BalanceBall
                 level.keyDoorTest ? "钥匙与门测试场" : level.gameplayTest ? "玩法测试场" : "L-001 首关白盒";
             GUI.Label(new Rect(30, 23, 450, 32), sceneTitle + "   /   " + FormName(), title);
             GUI.Label(new Rect(30, 57, 450, 27), Hint(), text);
-            GUI.Label(new Rect(30, 86, 450, 26), "W/S  翻滚      A/D  转向      Esc  菜单", text);
+            GUI.Label(new Rect(30, 86, 450, 26), "W/S 翻滚   A/D 转向   Q/E 环视   C 回正   F 变形   Esc 菜单", text);
             if (menu || progress.Complete)
             {
                 Rect panel = new Rect((width - 328) / 2, (height - 184) / 2, 328, 184);

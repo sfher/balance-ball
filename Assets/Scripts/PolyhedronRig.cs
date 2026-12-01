@@ -107,6 +107,8 @@ namespace BalanceBall
                         supports.Add(surface);
                         if (surface.TryGetComponent(out TrapFloor floor))
                             floor.MarkSupport(this);
+                        else if (surface.transform.parent && surface.transform.parent.TryGetComponent(out RecallBridge bridge))
+                            bridge.Touch(surface, body.position);
                         return;
                     }
                 }

@@ -7,6 +7,8 @@ namespace BalanceBall
         public BoxCollider region;
         public Transform respawnPoint;
         public GameObject feedback;
+        [SerializeField] private Transform pedal;
+        [SerializeField] private float raisedAngle = 6f;
 
         public bool Contains(Vector3 point)
         {
@@ -20,6 +22,8 @@ namespace BalanceBall
         {
             if (feedback != null)
                 feedback.SetActive(active);
+            if (pedal != null)
+                pedal.localRotation = Quaternion.Euler(active ? 0f : raisedAngle, 0f, 0f);
         }
     }
 }

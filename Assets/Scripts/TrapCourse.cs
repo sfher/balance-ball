@@ -12,6 +12,8 @@ namespace BalanceBall
 
         internal void RestartCourse()
         {
+            foreach (RecallBridge bridge in GetComponentsInChildren<RecallBridge>())
+                bridge.Restore();
             foreach (TrapFloor floor in GetComponentsInChildren<TrapFloor>())
                 floor.Restore();
             foreach (SpikeTrap trap in GetComponentsInChildren<SpikeTrap>())
