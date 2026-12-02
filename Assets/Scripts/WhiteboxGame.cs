@@ -1,12 +1,13 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 namespace BalanceBall
 {
     public sealed class WhiteboxGame : MonoBehaviour
     {
-        private const int CameraObstructionMask = (1 << WhiteboxLevel.GroundLayer) | (1 << WhiteboxLevel.WallLayer);
         private const float CameraOrbitDegreesPerSecond = 100f;
+        private const int CameraObstructionMask = (1 << WhiteboxLevel.GroundLayer) | (1 << WhiteboxLevel.WallLayer);
         private static readonly Vector3 CubeCameraOffset = new(0f, 1.28f, -5.12f);
         private static readonly Vector3 TetrahedronCameraOffset = new(0f, 0.64f, -3.84f);
 
@@ -18,8 +19,10 @@ namespace BalanceBall
         private Vector3 cameraOffset;
         private float cameraHeading;
         private float orbitYaw;
+        private float descentFraming;
         private bool inConverter;
-        private bool inCheckpoint;
+        private GameplayZone occupiedCheckpoint;
+        private GameplayZone activeCheckpoint;
         private bool inGoal;
         private bool enteredPassage;
         private bool menu;
@@ -49,14 +52,17 @@ namespace BalanceBall
         private void Restart()
         {
             progress.Restart(level.start.position, level.start.eulerAngles.y);
+            activeCheckpoint = null;
             level.GetComponentInChildren<LevelProps>()?.Restore();
             level.ResetKeysAndDoors();
             level.trapCourse?.RestartCourse();
+            if (level.HasFormTrials)
+                level.climbDoor.SetOpen(false);
             SetMenu(false);
             roll = turn = 0;
             Respawn();
             if (!level.IsPracticeCourse)
-                level.Refresh(false, false);
+                level.Refresh(false, null);
         }
 
         private void Respawn()
@@ -67,8 +73,8 @@ namespace BalanceBall
             mover.Place(progress.Checkpoint, progress.CheckpointHeading, progress.CurrentForm);
             orbitYaw = 0f;
             previousFoot = mover.Foot;
-            inConverter = level.converter && level.converter.Contains(mover.Foot);
-            inCheckpoint = !level.IsPracticeCourse && level.checkpoint.Contains(mover.Foot);
+            inConverter = AtConverter();
+            occupiedCheckpoint = level.IsPracticeCourse ? null : level.CheckpointAt(mover.Foot);
             inGoal = false;
             enteredPassage = false;
             Follow(1);
@@ -121,7 +127,7 @@ namespace BalanceBall
         {
             if (!inConverter)
                 return;
-            progress.ToggleForm(level.formTest);
+            progress.ToggleForm(level.formTest, level.HasFormTrials);
             if (level.formTest)
                 progress.SaveCheckpoint(level.start.position, level.start.eulerAngles.y);
             mover.ChangeForm(progress.CurrentForm);
@@ -147,32 +153,48 @@ namespace BalanceBall
                 return;
             }
 
-            inConverter = level.converter.Contains(mover.Foot);
-            if (inConverter)
+            inConverter = AtConverter();
+            if (inConverter && !level.HasFormTrials)
                 progress.UnlockTetrahedron();
 
-            bool atCheckpoint = level.checkpoint.Contains(mover.Foot);
-            if (atCheckpoint && !inCheckpoint)
+            GameplayZone atCheckpoint = level.CheckpointAt(mover.Foot);
+            if (atCheckpoint && atCheckpoint != occupiedCheckpoint)
             {
-                progress.SaveCheckpoint(level.checkpoint.respawnPoint.position, mover.Heading);
-                level.Refresh(progress.DoorOpen, true);
+                progress.SaveCheckpoint(atCheckpoint.respawnPoint.position, mover.Heading);
+                activeCheckpoint = atCheckpoint;
+                level.Refresh(progress.DoorOpen, activeCheckpoint);
             }
-            inCheckpoint = atCheckpoint;
+            occupiedCheckpoint = atCheckpoint;
 
             if (!progress.DoorOpen && level.plate.Contains(mover.Foot))
             {
                 progress.PressPlate();
                 if (progress.DoorOpen)
-                    level.Refresh(true, progress.Checkpoint == level.checkpoint.respawnPoint.position);
+                    level.Refresh(true, activeCheckpoint);
             }
 
-            TrackPassage(previous);
+            if (level.HasFormTrials)
+            {
+                if (!progress.ClimbSealed && level.climbSeal.Contains(mover.Foot))
+                {
+                    progress.RecordClimb();
+                    if (progress.ClimbSealed)
+                        level.climbDoor.SetOpen(true);
+                }
+                if (level.spanSeal.Contains(mover.Foot))
+                    progress.RecordSpan();
+            }
+            else
+                TrackPassage(previous);
 
             bool atGoal = level.goal.Contains(mover.Foot);
             if (atGoal && !inGoal)
-                progress.EnterGoal();
+                progress.EnterGoal(level.HasFormTrials);
             inGoal = atGoal;
         }
+
+        private bool AtConverter() => (level.converter && level.converter.Contains(mover.Foot)) ||
+            (level.upperConverter && level.upperConverter.Contains(mover.Foot));
 
         private void TrackPassage(Vector3 previous)
         {
@@ -213,9 +235,16 @@ namespace BalanceBall
             Vector3 cameraAnchor = mover.Center;
             cameraHeading = Mathf.LerpAngle(cameraHeading, mover.Heading, blend);
             cameraOffset = Vector3.Lerp(cameraOffset, targetOffset, blend);
+            Transform descent = level.returnDescent;
+            float framingTarget = descent && (progress.ClearedPassage || progress.SpanSealed)
+                ? Mathf.InverseLerp(6f, 3f, Vector3.Distance(mover.Foot, descent.position))
+                : 0f;
+            descentFraming = Mathf.Lerp(descentFraming, framingTarget, blend);
 
             Quaternion facing = Quaternion.Euler(0, cameraHeading + orbitYaw, 0);
-            Vector3 offset = facing * cameraOffset;
+            float orbitAngle = Mathf.Abs(Mathf.DeltaAngle(0f, orbitYaw));
+            float viewAssist = descentFraming * (1f - Mathf.InverseLerp(0f, 25f, orbitAngle));
+            Vector3 offset = facing * cameraOffset + Vector3.up * (1.65f * viewAssist);
             // Pull the camera in when walls or the terrain obscure the player.
             Vector3 direction = offset.normalized;
             if (Physics.SphereCast(cameraAnchor, 0.18f, direction, out RaycastHit hit,
@@ -223,7 +252,13 @@ namespace BalanceBall
                 offset = direction * Mathf.Max(0f, hit.distance - 0.05f);
 
             Vector3 position = cameraAnchor + offset;
-            followCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(-direction));
+            Vector3 lookDirection = -direction;
+            if (descent && viewAssist > 0f)
+            {
+                Vector3 lookAt = Vector3.Lerp(cameraAnchor, descent.position + descent.forward * 1.5f, viewAssist * 0.65f);
+                lookDirection = lookAt - position;
+            }
+            followCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookDirection));
         }
 
         private string Hint()
@@ -236,18 +271,30 @@ namespace BalanceBall
             if (level.keyDoorTest)
                 return level.player.HasKey ? "钥匙 1/1 · 碰门消耗钥匙，掉落会保留" :
                     "钥匙 0/1 · 翻滚碰到金色方块即可拾取";
+            if (level.HasFormTrials)
+            {
+                if (inConverter) return "F 切换 · 正六面体 → 正十二面体 → 正二十面体";
+                if (!progress.DoorOpen) return "用正六面体踩下琥珀色踏板 · 地刺缩回时通行";
+                if (!progress.ClimbSealed) return "在青色装置换成正十二面体 · 爬坡启动峰顶机关";
+                if (!progress.SpanSealed) return "通过摆锤后换成正二十面体 · 跨过两道横沟";
+                return descentFraming > 0.25f ? "沿绿色标记下坡 · 前往终点" : "两道横沟已通过 · 在平台右转走下坡";
+            }
             if (inConverter)
                 return "F  切换形态 · 旁边的平台可以记录检查点";
-            if (inCheckpoint)
+            if (occupiedCheckpoint)
                 return "检查点已记录 · " + FormName();
             if (inGoal)
                 return "终点需要开启机关门，并以正四面体通过窄口";
             if (!progress.DoorOpen)
-                return "沿桥进入庭院，用正六面体压下左侧琥珀色机关";
+                return "进入庭院，用正六面体压下琥珀色机关";
             if (!progress.TetrahedronUnlocked)
                 return "机关门已开启 · 前往青色转换装置";
             if (!progress.ClearedPassage)
                 return "以正四面体对准窄口，再沿直线翻滚通过";
+            if (level.returnDescent && descentFraming > 0.25f)
+                return Vector3.Dot(mover.Foot - level.returnDescent.position, level.returnDescent.forward) < 0f
+                    ? "出窄口后左转 · 沿绿色标记下坡"
+                    : "沿绿色标记下坡 · 前往终点";
             return "窄口已通过 · 前往绿色终点";
         }
 
@@ -282,7 +329,7 @@ namespace BalanceBall
             GUI.color = new Color(0.09f, 0.14f, 0.20f, 0.94f);
             GUI.DrawTexture(new Rect(16, 16, 474, 105), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            string sceneTitle = level.formTest ? "形态测试场" : level.trapTest ? "陷阱测试场" :
+            string sceneTitle = level.HasFormTrials ? "L-002 高空遗迹" : level.formTest ? "形态测试场" : level.trapTest ? "陷阱测试场" :
                 level.keyDoorTest ? "钥匙与门测试场" : level.gameplayTest ? "玩法测试场" : "L-001 首关白盒";
             GUI.Label(new Rect(30, 23, 450, 32), sceneTitle + "   /   " + FormName(), title);
             GUI.Label(new Rect(30, 57, 450, 27), Hint(), text);
@@ -297,10 +344,14 @@ namespace BalanceBall
                     progress.Complete ? "关卡完成" : "游戏暂停", title);
                 if (GUI.Button(new Rect(panel.x + 24, panel.y + 66, 280, 42), "重新开始  [R]", button))
                     Restart();
+                int sceneIndex = SceneManager.GetActiveScene().buildIndex;
+                bool hasNext = sceneIndex >= 0 && sceneIndex + 1 < SceneManager.sceneCountInBuildSettings;
                 if (GUI.Button(new Rect(panel.x + 24, panel.y + 119, 280, 42),
-                    progress.Complete ? "退出游戏" : "继续游戏  [Esc]", button))
+                    progress.Complete ? (hasNext ? "下一关" : "退出游戏") : "继续游戏  [Esc]", button))
                 {
-                    if (progress.Complete)
+                    if (progress.Complete && hasNext)
+                        SceneManager.LoadScene(sceneIndex + 1);
+                    else if (progress.Complete)
                         Application.Quit();
                     else
                         SetMenu(false);

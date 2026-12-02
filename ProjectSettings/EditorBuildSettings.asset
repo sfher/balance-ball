@@ -6,7 +6,10 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/L001_Whitebox.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/Scenes/L001_FloatingCourtyard.unity
+    guid: f1a4790f86c10b34e9802d4ec850c4d4
+  - enabled: 1
+    path: Assets/Scenes/L002_HighRuins.unity
+    guid: 712b345dd9a5c3c49bb91645f464d959
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

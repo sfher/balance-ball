@@ -17,6 +17,7 @@ namespace BalanceBall
         private const float NormalAngularDamping = 2.2f;
         private const float NormalLinearDamping = 0.45f;
         private const float DownhillSpinAllowance = 12f;
+        private const float RollingSpeedMultiplier = 1.5f;
         private float normalSpinLimit;
         private float downhillBlend;
         public Vector3 Center => body.position;
@@ -104,9 +105,10 @@ namespace BalanceBall
                 _ => (1f, 6.6f, 6f)
             };
             body.mass = mass;
-            normalSpinLimit = maxSpin;
+            normalSpinLimit = maxSpin * RollingSpeedMultiplier;
             SetDownhillBlend(0f);
-            rollTorque = torque * TorqueScale;
+            float driveMultiplier = form == Form.Cube || form == Form.Tetrahedron ? 1.2f : RollingSpeedMultiplier;
+            rollTorque = torque * TorqueScale * driveMultiplier;
             body.ResetInertiaTensor();
             float restHeight = shape is MeshCollider mesh ?
                 -mesh.sharedMesh.bounds.min.y * mesh.transform.localScale.y + 0.01f : cube.size.y * 0.5f - cube.center.y;
@@ -165,6 +167,10 @@ namespace BalanceBall
             if (roll != 0)
             {
                 Vector3 axis = Quaternion.Euler(0, Heading, 0) * Vector3.right;
+                // Keep sustained forward input from drifting sideways as facets change.
+                if (turn == 0)
+                    body.linearVelocity -= axis * Vector3.Dot(body.linearVelocity, axis) *
+                        (1f - Mathf.Exp(-4f * delta));
                 float torque = turn == 0 ? rollTorque : rollTorque * TurningRollTorqueScale;
                 body.AddTorque(axis * (roll * torque), ForceMode.Force);
             }
@@ -198,7 +204,7 @@ namespace BalanceBall
         private void SetDownhillBlend(float blend)
         {
             downhillBlend = blend;
-            body.maxAngularVelocity = normalSpinLimit + DownhillSpinAllowance * blend;
+            body.maxAngularVelocity = normalSpinLimit + DownhillSpinAllowance * RollingSpeedMultiplier * blend;
             body.angularDamping = Mathf.Lerp(NormalAngularDamping, 0.3f, blend);
             body.linearDamping = Mathf.Lerp(NormalLinearDamping, 0.08f, blend);
         }

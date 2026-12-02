@@ -11,6 +11,8 @@ namespace BalanceBall
         public bool DoorOpen { get; private set; }
         public bool ClearedPassage { get; private set; }
         public bool Complete { get; private set; }
+        public bool ClimbSealed { get; private set; }
+        public bool SpanSealed { get; private set; }
         public Vector3 Checkpoint { get; private set; }
         public float CheckpointHeading { get; private set; }
         private Form checkpointForm;
@@ -19,6 +21,7 @@ namespace BalanceBall
         {
             CurrentForm = Form.Cube;
             TetrahedronUnlocked = DoorOpen = ClearedPassage = Complete = false;
+            ClimbSealed = SpanSealed = false;
             SaveCheckpoint(start, heading);
         }
 
@@ -33,9 +36,16 @@ namespace BalanceBall
 
         public void UnlockTetrahedron() => TetrahedronUnlocked = true;
 
-        public void ToggleForm(bool allForms)
+        public void ToggleForm(bool allForms, bool formTrials = false)
         {
-            if (allForms)
+            if (formTrials)
+                CurrentForm = CurrentForm switch
+                {
+                    Form.Cube => Form.Dodecahedron,
+                    Form.Dodecahedron => Form.Icosahedron,
+                    _ => Form.Cube
+                };
+            else if (allForms)
                 CurrentForm = CurrentForm == Form.Icosahedron ? Form.Cube : (Form)((int)CurrentForm + 1);
             else if (TetrahedronUnlocked)
                 CurrentForm = CurrentForm == Form.Cube ? Form.Tetrahedron : Form.Cube;
@@ -56,6 +66,11 @@ namespace BalanceBall
                 ClearedPassage = true;
         }
 
-        public void EnterGoal() => Complete = DoorOpen && ClearedPassage;
+        public void RecordClimb() => ClimbSealed |= DoorOpen && CurrentForm == Form.Dodecahedron;
+
+        public void RecordSpan() => SpanSealed |= ClimbSealed && CurrentForm == Form.Icosahedron;
+
+        public void EnterGoal(bool formTrials = false) =>
+            Complete = DoorOpen && (formTrials ? ClimbSealed && SpanSealed : ClearedPassage);
     }
 }

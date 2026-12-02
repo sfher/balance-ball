@@ -237,7 +237,17 @@ namespace BalanceBall.Editor
                 !level.player.dodecahedron || !level.player.icosahedron))
                 issues.Add("形态测试场 / 转换装置与三种新增形态");
             if (!level.keyDoorTest && !level.trapTest && !level.formTest)
-                foreach (var field in new[]{"plate","converter","checkpoint","goal","passageEntry","passageExit","passageInterior","door"}) Require(field);
+            {
+                foreach (var field in new[]{"plate","converter","checkpoint","goal","door"}) Require(field);
+                if (level.climbSeal || level.spanSeal || level.climbDoor || level.upperConverter)
+                {
+                    foreach (var field in new[]{"upperConverter","climbSeal","spanSeal","climbDoor"}) Require(field);
+                    if (level.player && (!level.player.dodecahedron || !level.player.icosahedron))
+                        issues.Add("高空遗迹 / 缺少正十二面体或正二十面体");
+                }
+                else
+                    foreach (var field in new[]{"passageEntry","passageExit","passageInterior"}) Require(field);
+            }
             var roots = scene.GetRootGameObjects();
             IEnumerable<T> Components<T>() where T : Component => roots.SelectMany(r => r.GetComponentsInChildren<T>(true));
             if (!Components<Camera>().Any(c => c.CompareTag("MainCamera") && c.isActiveAndEnabled)) issues.Add("缺少启用的 MainCamera");

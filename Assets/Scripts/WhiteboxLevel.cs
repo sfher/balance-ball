@@ -21,17 +21,39 @@ namespace BalanceBall
         public GameplayZone plate;
         public GameplayZone converter;
         public GameplayZone checkpoint;
+        public GameplayZone[] earlierCheckpoints;
         public GameplayZone goal;
         public GameplayZone passageEntry;
         public GameplayZone passageExit;
         public GameplayZone passageInterior;
+        public Transform returnDescent;
         public PermanentDoor door;
+        public GameplayZone upperConverter;
+        public GameplayZone climbSeal;
+        public GameplayZone spanSeal;
+        public PermanentDoor climbDoor;
+        internal bool HasFormTrials => climbSeal != null;
 
-        public void Refresh(bool doorOpen, bool checkpointActive)
+        internal GameplayZone CheckpointAt(Vector3 point)
+        {
+            if (checkpoint && checkpoint.Contains(point))
+                return checkpoint;
+            if (earlierCheckpoints != null)
+                foreach (GameplayZone zone in earlierCheckpoints)
+                    if (zone && zone.Contains(point))
+                        return zone;
+            return null;
+        }
+
+        public void Refresh(bool doorOpen, GameplayZone activeCheckpoint)
         {
             door.SetOpen(doorOpen);
             plate.SetFeedback(doorOpen);
-            checkpoint.SetFeedback(checkpointActive);
+            checkpoint.SetFeedback(activeCheckpoint == checkpoint);
+            if (earlierCheckpoints != null)
+                foreach (GameplayZone zone in earlierCheckpoints)
+                    if (zone)
+                        zone.SetFeedback(zone == activeCheckpoint);
         }
 
         internal PolyhedronMover CreatePlayer() => player.CreateMover(headingIndicator);
