@@ -6,6 +6,7 @@ namespace BalanceBall
     public sealed class TrapFloor : MonoBehaviour
     {
         [SerializeField] private bool recurring;
+        [SerializeField] private bool restoreOnDeath;
         [SerializeField, Min(0f)] private float secondsBeforeDrop = 0.2f;
         [SerializeField, Min(0.02f)] private float reappearAfter = 2f;
         [SerializeField] private Mesh[] crackedStages;
@@ -118,7 +119,7 @@ namespace BalanceBall
 
         internal void RestoreAfterDeath()
         {
-            if (recurring)
+            if (recurring || restoreOnDeath)
                 Restore();
         }
 

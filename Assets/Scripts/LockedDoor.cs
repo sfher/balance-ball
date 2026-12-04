@@ -6,6 +6,7 @@ namespace BalanceBall
     public sealed class LockedDoor : MonoBehaviour
     {
         private bool open;
+        internal bool IsOpen => open;
 
         internal void TryOpen(PolyhedronRig player)
         {

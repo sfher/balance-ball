@@ -41,20 +41,46 @@ namespace BalanceBall
         private readonly BoxCollider cube;
         private readonly Collider[] shapes;
         private readonly Transform pointer;
+        private readonly PhysicsMaterial launchTurf;
+        private readonly PhysicsMaterial wireSurface;
+        private readonly bool followCurvedWire;
         private readonly Collider[] nearbyWalls = new Collider[16];
         private readonly float[] initialPenetrations = new float[16];
         private Collider shape;
         private Vector3 hammerDirection;
         private float hammerPushRemaining;
         private float hammerDropRemaining;
+        private bool footballInFlight;
+        private float footballImpactRemaining;
+        private const float FootballImpactDuration = 0.28f;
 
-        public PolyhedronMover(PolyhedronRig rig, Transform pointer)
+        internal bool IsSettled => !footballInFlight && OnGround();
+        internal bool CanLaunch => rig.football && shape == rig.football && launchTurf && IsSettled &&
+            Physics.Raycast(Center, Vector3.down, out RaycastHit ground, Center.y - Foot.y + 0.075f,
+                GroundMask, QueryTriggerInteraction.Ignore) && ground.collider.sharedMaterial == launchTurf;
+        internal Quaternion LaunchRotation(float elevation) => Quaternion.Euler(-elevation, Heading, 0f);
+
+        internal void LaunchFootball(float elevation)
+        {
+            if (!CanLaunch)
+                return;
+            footballInFlight = true;
+            rig.ClearSupport();
+            body.linearDamping = 0f;
+            body.linearVelocity = LaunchRotation(elevation) * Vector3.forward * Mathf.Sqrt(Physics.gravity.magnitude * 20f);
+        }
+
+        public PolyhedronMover(PolyhedronRig rig, Transform pointer, PhysicsMaterial launchTurf,
+            PhysicsMaterial wireSurface, bool followCurvedWire = false)
         {
             this.rig = rig;
             body = rig.body;
             cube = rig.cube;
-            shapes = new Collider[] { cube, rig.tetrahedron, rig.octahedron, rig.dodecahedron, rig.icosahedron };
+            shapes = new Collider[] { cube, rig.tetrahedron, rig.octahedron, rig.dodecahedron, rig.icosahedron, rig.football };
             this.pointer = pointer;
+            this.launchTurf = launchTurf;
+            this.wireSurface = wireSurface;
+            this.followCurvedWire = followCurvedWire;
             body.centerOfMass = Vector3.zero;
             body.solverIterations = 12;
             body.solverVelocityIterations = 6;
@@ -90,6 +116,8 @@ namespace BalanceBall
             rig.ConsumePush();
             hammerPushRemaining = 0;
             hammerDropRemaining = 0;
+            footballInFlight = false;
+            footballImpactRemaining = 0;
             Heading = heading;
             shape = shapes[(int)form];
             foreach (Collider collider in shapes)
@@ -102,6 +130,7 @@ namespace BalanceBall
                 Form.Octahedron => (1f, 6.6f, 6f),
                 Form.Dodecahedron => (3.8f, 48f, 1.8f),
                 Form.Icosahedron => (2.1f, 35f, 3.2f),
+                Form.Football => (0.55f, 3.5f, 6f),
                 _ => (1f, 6.6f, 6f)
             };
             body.mass = mass;
@@ -131,6 +160,28 @@ namespace BalanceBall
         public void Step(int roll, int turn, float delta)
         {
             Vector3 push = rig.ConsumePush();
+            if (push != Vector3.zero && rig.football && shape == rig.football && footballImpactRemaining <= 0f)
+            {
+                footballInFlight = true;
+                rig.ClearSupport();
+                hammerDirection = push;
+                footballImpactRemaining = FootballImpactDuration;
+            }
+            if (footballImpactRemaining > 0f)
+            {
+                float elapsed = FootballImpactDuration - footballImpactRemaining;
+                float lift = 2.5f - Physics.gravity.magnitude * elapsed;
+                body.linearVelocity = hammerDirection * 3.2f + Vector3.up * lift;
+                footballImpactRemaining -= delta;
+                return;
+            }
+            if (footballInFlight)
+            {
+                if (body.linearVelocity.y > 0f || !rig.HasSupportingContact())
+                    return;
+                footballInFlight = false;
+                SetDownhillBlend(0f);
+            }
             if (hammerDropRemaining > 0f)
             {
                 hammerDropRemaining -= delta;
@@ -152,7 +203,26 @@ namespace BalanceBall
             if (!grounded)
                 return;
 
-            if (turn != 0)
+            Collider wire = wireSurface && rig.football && shape == rig.football ? rig.FindSupport(wireSurface) : null;
+            if (wire)
+            {
+                Vector3 sideways = Vector3.Cross(Vector3.up, wire.transform.up).normalized;
+                Vector3 right = Quaternion.Euler(0, Heading, 0) * Vector3.right;
+                float lateralSpeed = Vector3.Dot(body.linearVelocity, sideways);
+                float correction = 5.5f * turn * Mathf.Sign(Vector3.Dot(right, sideways)) - 2.5f * lateralSpeed;
+                if (followCurvedWire)
+                {
+                    Vector3 tangent = Vector3.Cross(sideways, Vector3.up);
+                    if (Vector3.Dot(tangent, Vector3.Cross(right, Vector3.up)) < 0f)
+                        tangent = -tangent;
+                    Heading = Mathf.MoveTowardsAngle(Heading, Mathf.Atan2(tangent.x, tangent.z) * Mathf.Rad2Deg,
+                        TurnSpeed * delta);
+                    float offset = Vector3.Dot(body.position - wire.transform.position, sideways);
+                    correction -= Mathf.Clamp(offset * 32f, -7f, 7f) + 4f * lateralSpeed;
+                }
+                body.AddForce(sideways * correction, ForceMode.Acceleration);
+            }
+            else if (turn != 0)
             {
                 float turnSpeed = roll == 0 ? TurnSpeed : RollingTurnSpeed;
                 float yaw = ClearYaw(turn * turnSpeed * delta);

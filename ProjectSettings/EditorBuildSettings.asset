@@ -11,5 +11,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/L002_HighRuins.unity
     guid: 712b345dd9a5c3c49bb91645f464d959
+  - enabled: 1
+    path: Assets/Scenes/L003_SpiralRuins.unity
+    guid: 8dc201e3a955bde4a86e0aa1e9dcde46
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

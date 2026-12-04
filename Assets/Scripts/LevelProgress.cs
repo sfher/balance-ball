@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace BalanceBall
 {
-    internal enum Form { Cube, Tetrahedron, Octahedron, Dodecahedron, Icosahedron }
+    public enum Form { Cube, Tetrahedron, Octahedron, Dodecahedron, Icosahedron, Football }
 
     internal sealed class LevelProgress
     {
@@ -17,9 +17,9 @@ namespace BalanceBall
         public float CheckpointHeading { get; private set; }
         private Form checkpointForm;
 
-        public void Restart(Vector3 start, float heading)
+        public void Restart(Vector3 start, float heading, Form initialForm = Form.Cube)
         {
-            CurrentForm = Form.Cube;
+            CurrentForm = initialForm;
             TetrahedronUnlocked = DoorOpen = ClearedPassage = Complete = false;
             ClimbSealed = SpanSealed = false;
             SaveCheckpoint(start, heading);
@@ -33,6 +33,10 @@ namespace BalanceBall
         }
 
         public void Respawn() => CurrentForm = checkpointForm;
+
+        public void SelectForm(Form form) => CurrentForm = form;
+
+        public void ToggleWireForm() => CurrentForm = CurrentForm == Form.Football ? Form.Icosahedron : Form.Football;
 
         public void UnlockTetrahedron() => TetrahedronUnlocked = true;
 
@@ -72,5 +76,7 @@ namespace BalanceBall
 
         public void EnterGoal(bool formTrials = false) =>
             Complete = DoorOpen && (formTrials ? ClimbSealed && SpanSealed : ClearedPassage);
+
+        public void FinishPractice() => Complete = true;
     }
 }

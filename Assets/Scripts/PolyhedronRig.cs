@@ -14,6 +14,7 @@ namespace BalanceBall
         public MeshCollider octahedron;
         public MeshCollider dodecahedron;
         public MeshCollider icosahedron;
+        public MeshCollider football;
         public bool HasKey { get; private set; }
         private bool respawnRequested;
         private Vector3 pendingPush;
@@ -34,6 +35,14 @@ namespace BalanceBall
 
         internal bool IsSupportedBy(Collider surface) => supports.Contains(surface);
 
+        internal Collider FindSupport(PhysicsMaterial material)
+        {
+            foreach (Collider surface in supports)
+                if (surface && surface.enabled && surface.gameObject.activeInHierarchy && surface.sharedMaterial == material)
+                    return surface;
+            return null;
+        }
+
         internal bool TryTakeKey()
         {
             if (HasKey)
@@ -51,8 +60,6 @@ namespace BalanceBall
         }
 
         internal void ClearKey() => HasKey = false;
-
-        internal PolyhedronMover CreateMover(Transform pointer) => new(this, pointer);
 
         internal bool HasSupportingContact()
         {

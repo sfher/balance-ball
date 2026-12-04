@@ -29,6 +29,10 @@ namespace BalanceBall
         private Vector3 previousFoot;
         private int roll;
         private int turn;
+        private bool launchRequested;
+        private const float DefaultLaunchElevation = 45f;
+        private const float LaunchElevationDegreesPerSecond = 60f;
+        private float launchElevation;
         private GUIStyle title;
         private GUIStyle text;
         private GUIStyle button;
@@ -38,6 +42,8 @@ namespace BalanceBall
         {
 
             mover = level.CreatePlayer();
+            if (level.IsFootballTrial && level.headingIndicator)
+                level.headingIndicator.gameObject.SetActive(false);
             followCamera = Camera.main;
             followCamera.clearFlags = level.gameplayTest && !level.IsPracticeCourse
                 ? CameraClearFlags.SolidColor
@@ -51,30 +57,37 @@ namespace BalanceBall
 
         private void Restart()
         {
-            progress.Restart(level.start.position, level.start.eulerAngles.y);
+            progress.Restart(level.start.position, level.start.eulerAngles.y,
+                level.IsFootballTrial ? Form.Football : Form.Cube);
             activeCheckpoint = null;
+            launchElevation = DefaultLaunchElevation;
             level.GetComponentInChildren<LevelProps>()?.Restore();
             level.ResetKeysAndDoors();
+            level.spiralRuins?.Restart();
             level.trapCourse?.RestartCourse();
             if (level.HasFormTrials)
                 level.climbDoor.SetOpen(false);
             SetMenu(false);
             roll = turn = 0;
             Respawn();
-            if (!level.IsPracticeCourse)
+            if (!level.IsPracticeCourse && !level.spiralRuins)
                 level.Refresh(false, null);
+            else if (level.SupportsFootball)
+                level.RefreshCheckpoints(null);
         }
 
         private void Respawn()
         {
             level.player.ConsumeRespawnRequest();
             level.trapCourse?.RestoreRecurringFloors();
+            level.spiralRuins?.ResetAttempt(progress.Checkpoint);
             progress.Respawn();
             mover.Place(progress.Checkpoint, progress.CheckpointHeading, progress.CurrentForm);
             orbitYaw = 0f;
             previousFoot = mover.Foot;
             inConverter = AtConverter();
-            occupiedCheckpoint = level.IsPracticeCourse ? null : level.CheckpointAt(mover.Foot);
+            launchRequested = false;
+            occupiedCheckpoint = !level.IsPracticeCourse || level.IsFootballTrial ? level.CheckpointAt(mover.Foot) : null;
             inGoal = false;
             enteredPassage = false;
             Follow(1);
@@ -94,8 +107,11 @@ namespace BalanceBall
 
             roll = Axis(keyboard.wKey.isPressed, keyboard.sKey.isPressed);
             turn = Axis(keyboard.dKey.isPressed, keyboard.aKey.isPressed);
-            int orbit = Axis(keyboard.qKey.isPressed, keyboard.eKey.isPressed);
-            orbitYaw = Mathf.Repeat(orbitYaw + orbit * CameraOrbitDegreesPerSecond * Time.deltaTime, 360f);
+            int qe = Axis(keyboard.qKey.isPressed, keyboard.eKey.isPressed);
+            if (level.IsFootballTrial || level.spiralRuins && progress.CurrentForm == Form.Football)
+                launchElevation = Mathf.Clamp(launchElevation - qe * LaunchElevationDegreesPerSecond * Time.deltaTime, 0f, 90f);
+            else
+                orbitYaw = Mathf.Repeat(orbitYaw + qe * CameraOrbitDegreesPerSecond * Time.deltaTime, 360f);
             if (keyboard.cKey.wasPressedThisFrame)
             {
                 orbitYaw = 0f;
@@ -103,6 +119,8 @@ namespace BalanceBall
             }
             if (keyboard.fKey.wasPressedThisFrame)
                 SwitchForm();
+            if (level.SupportsFootball && keyboard.spaceKey.wasPressedThisFrame)
+                launchRequested = true;
         }
 
         private void FixedUpdate()
@@ -127,7 +145,20 @@ namespace BalanceBall
         {
             if (!inConverter)
                 return;
-            progress.ToggleForm(level.formTest, level.HasFormTrials);
+            if (level.spiralRuins)
+            {
+                GameplayZone zone = level.spiralRuins.ConverterAt(mover.Foot);
+                if (!zone || !mover.IsSettled)
+                    return;
+                Form target = level.spiralRuins.TargetForm(zone);
+                if (target == progress.CurrentForm)
+                    return;
+                progress.SelectForm(target);
+            }
+            else if (level.IsFootballTrial)
+                progress.ToggleWireForm();
+            else
+                progress.ToggleForm(level.formTest, level.HasFormTrials);
             if (level.formTest)
                 progress.SaveCheckpoint(level.start.position, level.start.eulerAngles.y);
             mover.ChangeForm(progress.CurrentForm);
@@ -137,14 +168,47 @@ namespace BalanceBall
         {
             Vector3 previous = previousFoot;
             previousFoot = mover.Foot;
-            mover.Step(roll, turn, delta);
-            if (level.player.ConsumeRespawnRequest() || mover.Foot.y < -5f)
+            if (level.spiralRuins && level.spiralRuins.IsDescending)
+            {
+                mover.Step(0, 0, delta);
+                level.spiralRuins.GuideDescent(level.player.body, mover.Foot);
+            }
+            else
+                mover.Step(roll, turn, delta);
+            if (launchRequested)
+            {
+                launchRequested = false;
+                mover.LaunchFootball(launchElevation);
+            }
+            if (level.player.ConsumeRespawnRequest() || (level.spiralRuins ?
+                    level.spiralRuins.Fell(mover.Foot, progress.Checkpoint) : mover.Foot.y < -5f))
             {
                 Respawn();
                 return;
             }
+            if (level.spiralRuins)
+            {
+                bool settled = mover.IsSettled;
+                inConverter = settled && AtConverter();
+                if (settled)
+                    UpdateCheckpoint(level.CheckpointAt(mover.Foot));
+                if (level.spiralRuins.Advance(progress.CurrentForm, previous, mover.Foot, settled,
+                    level.goal.Contains(mover.Foot)))
+                    progress.FinishPractice();
+                return;
+            }
             if (level.formTest)
                 inConverter = level.converter.Contains(mover.Foot);
+            if (level.IsFootballTrial)
+            {
+                inConverter = AtConverter() && mover.IsSettled;
+                if (!mover.IsSettled)
+                    return;
+                UpdateCheckpoint(level.CheckpointAt(mover.Foot));
+                if (level.goal.Contains(mover.Foot))
+                    progress.FinishPractice();
+                return;
+            }
             if (level.IsPracticeCourse)
                 return;
             if (mover.Foot.y < -0.1f)
@@ -157,14 +221,7 @@ namespace BalanceBall
             if (inConverter && !level.HasFormTrials)
                 progress.UnlockTetrahedron();
 
-            GameplayZone atCheckpoint = level.CheckpointAt(mover.Foot);
-            if (atCheckpoint && atCheckpoint != occupiedCheckpoint)
-            {
-                progress.SaveCheckpoint(atCheckpoint.respawnPoint.position, mover.Heading);
-                activeCheckpoint = atCheckpoint;
-                level.Refresh(progress.DoorOpen, activeCheckpoint);
-            }
-            occupiedCheckpoint = atCheckpoint;
+            UpdateCheckpoint(level.CheckpointAt(mover.Foot));
 
             if (!progress.DoorOpen && level.plate.Contains(mover.Foot))
             {
@@ -193,7 +250,19 @@ namespace BalanceBall
             inGoal = atGoal;
         }
 
-        private bool AtConverter() => (level.converter && level.converter.Contains(mover.Foot)) ||
+        private void UpdateCheckpoint(GameplayZone atCheckpoint)
+        {
+            if (atCheckpoint && atCheckpoint != occupiedCheckpoint)
+            {
+                progress.SaveCheckpoint(atCheckpoint.respawnPoint.position, mover.Heading);
+                activeCheckpoint = atCheckpoint;
+                level.RefreshCheckpoints(activeCheckpoint);
+            }
+            occupiedCheckpoint = atCheckpoint;
+        }
+
+        private bool AtConverter() => (level.spiralRuins && level.spiralRuins.ConverterAt(mover.Foot)) ||
+            (level.converter && level.converter.Contains(mover.Foot)) ||
             (level.upperConverter && level.upperConverter.Contains(mover.Foot));
 
         private void TrackPassage(Vector3 previous)
@@ -219,7 +288,24 @@ namespace BalanceBall
 
         private void LateUpdate()
         {
-            mover.UpdatePointer();
+            if (level.SupportsFootball)
+            {
+                bool ready = mover.CanLaunch && !progress.Complete;
+                level.launchArrow.gameObject.SetActive(ready);
+                if (ready)
+                {
+                    Quaternion aim = mover.LaunchRotation(launchElevation);
+                    level.launchArrow.SetPositionAndRotation(mover.Center + aim * Vector3.forward * 0.85f, aim);
+                }
+            }
+            if (!level.IsFootballTrial)
+            {
+                bool showPointer = !level.spiralRuins || progress.CurrentForm != Form.Football;
+                if (showPointer)
+                    mover.UpdatePointer();
+                else if (level.headingIndicator)
+                    level.headingIndicator.gameObject.SetActive(false);
+            }
             Follow(1f - Mathf.Exp(-8 * Time.unscaledDeltaTime));
         }
 
@@ -263,6 +349,33 @@ namespace BalanceBall
 
         private string Hint()
         {
+            if (level.spiralRuins)
+            {
+                string key = $"钥匙 {(level.player.HasKey ? 1 : 0)}/1 · 遗物 {level.spiralRuins.RelicsCollected}/{level.spiralRuins.RelicCount}";
+                if (level.spiralRuins.IsDescending)
+                    return "沿滑梯自动下行 · " + key;
+                if (mover.CanLaunch && level.spiralRuins.AtMazeJump(mover.Foot))
+                    return $"仰角 {launchElevation:0}° · 对准对岸草皮，试试低角度发射";
+                GameplayZone zone = level.spiralRuins.ConverterAt(mover.Foot);
+                if (inConverter && zone && progress.CurrentForm != level.spiralRuins.TargetForm(zone))
+                    return $"F 切换为{zone.name} · {key}";
+                return progress.CurrentForm == Form.Football ?
+                    $"仰角 {launchElevation:0}° · 草皮上空格发射 · {key}" : key;
+            }
+            if (level.IsFootballTrial)
+            {
+                if (level.converter)
+                {
+                    if (inConverter) return "F 切换足球 / 正二十面体 · 大形态可从双丝中间滚过";
+                    if (mover.CanLaunch) return $"仰角 {launchElevation:0}° · 仅草皮可发射 · 试试飞到石台";
+                    return "石台与钢丝仅可滚动 · 左侧单丝，右侧双丝";
+                }
+                if (!mover.CanLaunch)
+                    return $"仰角 {launchElevation:0}° · 落地后可再次发射";
+                string target = activeCheckpoint == level.checkpoint ? "朝北越过高墙 · 约 75°" :
+                    activeCheckpoint ? "朝东钻过低梁 · 约 15°" : "朝北跨过长沟 · 约 45°";
+                return $"仰角 {launchElevation:0}° · {target}";
+            }
             if (level.formTest)
                 return inConverter ? "F  循环切换 · 出生方向为前，右转试爬坡" :
                     "前方直道 · 右方陡坡 · 后方横沟 · 左方窄口";
@@ -305,6 +418,7 @@ namespace BalanceBall
             Form.Octahedron => "正八面体",
             Form.Dodecahedron => "正十二面体",
             Form.Icosahedron => "正二十面体",
+            Form.Football => "足球",
             _ => string.Empty
         };
 
@@ -329,11 +443,14 @@ namespace BalanceBall
             GUI.color = new Color(0.09f, 0.14f, 0.20f, 0.94f);
             GUI.DrawTexture(new Rect(16, 16, 474, 105), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            string sceneTitle = level.HasFormTrials ? "L-002 高空遗迹" : level.formTest ? "形态测试场" : level.trapTest ? "陷阱测试场" :
+            string sceneTitle = level.spiralRuins ? "L-003 螺旋遗迹" : level.IsFootballTrial ? (level.converter ? "草皮与钢丝实验场" : "足球发射实验场") :
+                level.HasFormTrials ? "L-002 高空遗迹" : level.formTest ? "形态测试场" : level.trapTest ? "陷阱测试场" :
                 level.keyDoorTest ? "钥匙与门测试场" : level.gameplayTest ? "玩法测试场" : "L-001 首关白盒";
             GUI.Label(new Rect(30, 23, 450, 32), sceneTitle + "   /   " + FormName(), title);
             GUI.Label(new Rect(30, 57, 450, 27), Hint(), text);
-            GUI.Label(new Rect(30, 86, 450, 26), "W/S 翻滚   A/D 转向   Q/E 环视   C 回正   F 变形   Esc 菜单", text);
+            GUI.Label(new Rect(30, 86, 450, 26), level.spiralRuins ? "W/S 翻滚   A/D 转向   F 变形   Q/E 仰角   空格发射" :
+                level.IsFootballTrial ? "W/S 翻滚   A/D 瞄准   Q 降 E 升   空格发射   R 重开" :
+                "W/S 翻滚   A/D 转向   Q/E 环视   C 回正   F 变形   Esc 菜单", text);
             if (menu || progress.Complete)
             {
                 Rect panel = new Rect((width - 328) / 2, (height - 184) / 2, 328, 184);

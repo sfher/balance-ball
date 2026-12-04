@@ -11,8 +11,14 @@ namespace BalanceBall
         public bool keyDoorTest;
         public bool trapTest;
         public bool formTest;
+        public Transform launchArrow;
+        public PhysicsMaterial launchTurf;
+        public PhysicsMaterial wireSurface;
+        public SpiralRuins spiralRuins;
+        internal bool SupportsFootball => launchArrow != null;
+        internal bool IsFootballTrial => SupportsFootball && !spiralRuins;
         public TrapCourse trapCourse;
-        internal bool IsPracticeCourse => keyDoorTest || trapTest || formTest;
+        internal bool IsPracticeCourse => keyDoorTest || trapTest || formTest || IsFootballTrial;
         public KeyPickup[] keys;
         public LockedDoor[] lockedDoors;
         public Transform start;
@@ -49,14 +55,20 @@ namespace BalanceBall
         {
             door.SetOpen(doorOpen);
             plate.SetFeedback(doorOpen);
-            checkpoint.SetFeedback(activeCheckpoint == checkpoint);
+            RefreshCheckpoints(activeCheckpoint);
+        }
+
+        internal void RefreshCheckpoints(GameplayZone activeCheckpoint)
+        {
+            if (checkpoint)
+                checkpoint.SetFeedback(activeCheckpoint == checkpoint);
             if (earlierCheckpoints != null)
                 foreach (GameplayZone zone in earlierCheckpoints)
                     if (zone)
                         zone.SetFeedback(zone == activeCheckpoint);
         }
 
-        internal PolyhedronMover CreatePlayer() => player.CreateMover(headingIndicator);
+        internal PolyhedronMover CreatePlayer() => new(player, headingIndicator, launchTurf, wireSurface, spiralRuins != null);
 
         internal void ResetKeysAndDoors()
         {
