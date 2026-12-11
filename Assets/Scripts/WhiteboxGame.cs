@@ -50,7 +50,7 @@ namespace BalanceBall
                 : CameraClearFlags.Skybox;
             followCamera.backgroundColor = new Color32(29, 41, 57, 255);
             followCamera.fieldOfView = 47f;
-            followCamera.farClipPlane = 120;
+            followCamera.farClipPlane = level.spiralRuins ? 320f : 120f;
             Physics.SyncTransforms();
             Restart();
         }
